@@ -6,7 +6,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
+import com.example.data.local.DatabaseHelper
 import com.example.data.model.MenuItem
+import com.example.data.model.MealAttendance
+import com.example.data.model.FavoriteDish
 import com.example.data.parser.XlsxParser
 import com.example.data.repository.MenuRepository
 import com.example.util.MealNotificationScheduler
@@ -34,7 +37,11 @@ sealed class UploadState {
 class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: MenuRepository
+    private val dbHelper = DatabaseHelper.getInstance(application)
+
     val allMenuItems: StateFlow<List<MenuItem>>
+    val allAttendances: StateFlow<List<MealAttendance>>
+    val allFavorites: StateFlow<List<FavoriteDish>>
 
     private val _uploadState = MutableStateFlow<UploadState>(UploadState.Idle)
     val uploadState: StateFlow<UploadState> = _uploadState.asStateFlow()
@@ -47,6 +54,10 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedDate = MutableStateFlow("")
     val selectedDate: StateFlow<String> = _selectedDate.asStateFlow()
 
+    // Map of favorite dishes for instant lookup
+    private val _favoriteStatusMap = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val favoriteStatusMap: StateFlow<Map<String, Boolean>> = _favoriteStatusMap.asStateFlow()
+
     init {
         val database = AppDatabase.getDatabase(application)
         repository = MenuRepository(database.menuItemDao())
@@ -56,6 +67,24 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+
+        allAttendances = dbHelper.getAllAttendances().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        allFavorites = dbHelper.getAllFavorites().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        viewModelScope.launch {
+            allFavorites.collect { favorites ->
+                _favoriteStatusMap.value = favorites.associate { it.dishName.lowercase().trim() to true }
+            }
+        }
 
         // Reset selected date to today by default
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -116,6 +145,147 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearUploadState() {
         _uploadState.value = UploadState.Idle
+    }
+
+    // ==========================================
+    // MEAL ATTENDANCE METHODS
+    // ==========================================
+
+    fun toggleAttendance(date: String, mealType: String, status: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dbHelper.getAttendance(date, mealType)
+            if (existing != null) {
+                if (existing.status == status) {
+                    // Tapping the same status deselects it (removes the choice)
+                    dbHelper.deleteAttendance(date, mealType)
+                } else {
+                    // Update to new status
+                    dbHelper.insertAttendance(existing.copy(status = status, timestamp = System.currentTimeMillis()))
+                }
+            } else {
+                // Insert brand new attendance record
+                dbHelper.insertAttendance(
+                    MealAttendance(
+                        date = date,
+                        mealType = mealType,
+                        status = status
+                    )
+                )
+            }
+        }
+    }
+
+    // ==========================================
+    // FAVORITES METHODS
+    // ==========================================
+
+    fun toggleFavorite(dishName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanName = dishName.trim()
+            if (cleanName.isEmpty()) return@launch
+            val key = cleanName.lowercase().trim()
+            if (_favoriteStatusMap.value[key] == true) {
+                dbHelper.deleteFavoriteByName(cleanName)
+            } else {
+                dbHelper.insertFavorite(FavoriteDish(dishName = cleanName))
+            }
+        }
+    }
+
+    fun isDishFavorite(dishName: String): Boolean {
+        val key = dishName.trim().lowercase()
+        return _favoriteStatusMap.value[key] == true
+    }
+
+    // ==========================================
+    // DATABASE BACKUP & RESTORE METHODS
+    // ==========================================
+
+    fun exportDatabase(context: Context, uri: Uri, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                // Ensure any pending WAL commits are written
+                val database = AppDatabase.getDatabase(context)
+                database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
+
+                val dbFile = context.getDatabasePath("mess_menu_database")
+                if (!dbFile.exists()) {
+                    throw Exception("Database does not exist yet. Please upload a menu first.")
+                }
+
+                context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    dbFile.inputStream().use { inputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
+                }
+                viewModelScope.launch(Dispatchers.Main) {
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                viewModelScope.launch(Dispatchers.Main) {
+                    onError(e.message ?: "Failed to export database.")
+                }
+            }
+        }
+    }
+
+    fun importDatabase(context: Context, uri: Uri, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                // Close current database connections safely
+                val database = AppDatabase.getDatabase(context)
+                database.close()
+
+                val dbFile = context.getDatabasePath("mess_menu_database")
+                context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    dbFile.outputStream().use { outputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
+                }
+
+                // Re-open and verify database state, triggers re-creation
+                val newDb = AppDatabase.getDatabase(context)
+                newDb.menuItemDao().getCount() // Simple query to trigger verification
+
+                // Reschedule notifications based on the imported database
+                MealNotificationScheduler.rescheduleAll(context)
+
+                viewModelScope.launch(Dispatchers.Main) {
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                viewModelScope.launch(Dispatchers.Main) {
+                    onError(e.message ?: "Failed to import database. Ensure it is a valid backup file.")
+                }
+            }
+        }
+    }
+
+    fun resetApp(context: Context, onCompleted: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                // Clear SQLite tables
+                dbHelper.deleteAllMenus()
+                dbHelper.deleteAllUserEdits()
+                dbHelper.deleteAllAttendances()
+                dbHelper.deleteAllFavorites()
+
+                // Cancel all active alarms
+                MealNotificationScheduler.cancelAll(context)
+
+                // Clear Shared Preferences values
+                val sharedPrefs = context.getSharedPreferences("mess_menu_prefs", Context.MODE_PRIVATE)
+                sharedPrefs.edit().clear().apply()
+
+                viewModelScope.launch(Dispatchers.Main) {
+                    onCompleted()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
     }
 
     fun clearMenu(context: Context) {

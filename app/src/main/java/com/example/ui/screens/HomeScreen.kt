@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Alarm
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.filled.LocalPizza
 import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Divider
@@ -529,8 +533,20 @@ fun HomeScreen(
                             TimelineItemData("Dinner", menu.dinner, dTime, mealTimelineStatus["Dinner"] ?: TimelineState.PENDING)
                         ).filter { it.name != "Snacks" || it.menuText.isNotEmpty() } // Hide snacks if empty
 
+                        val attendances by viewModel.allAttendances.collectAsState()
+                        val todayDateStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+
                         for ((idx, item) in items.withIndex()) {
-                            TimelineRow(item = item, isLast = idx == items.size - 1)
+                            val status = attendances.find { it.date == todayDateStr && it.mealType.lowercase() == item.name.lowercase() }?.status
+                            TimelineRow(
+                                item = item,
+                                isLast = idx == items.size - 1,
+                                status = status,
+                                onStatusToggle = { newStatus ->
+                                    viewModel.toggleAttendance(todayDateStr, item.name, newStatus)
+                                },
+                                viewModel = viewModel
+                            )
                         }
                     }
                 }
@@ -695,7 +711,10 @@ private data class TimelineItemData(
 @Composable
 private fun TimelineRow(
     item: TimelineItemData,
-    isLast: Boolean
+    isLast: Boolean,
+    status: String?,
+    onStatusToggle: (String) -> Unit,
+    viewModel: MenuViewModel
 ) {
     val mealColor = when (item.name) {
         "Breakfast" -> MealBreakfast
@@ -704,6 +723,8 @@ private fun TimelineRow(
         "Dinner" -> MealDinner
         else -> MaterialTheme.colorScheme.primary
     }
+
+    val isDark = MaterialTheme.colorScheme.background == AlmostBlack
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -759,7 +780,7 @@ private fun TimelineRow(
                 Spacer(
                     modifier = Modifier
                         .width(2.dp)
-                        .height(48.dp)
+                        .height(110.dp) // Extended height to clear attendance buttons & tags
                         .background(
                             if (item.state == TimelineState.COMPLETED) mealColor.copy(alpha = 0.3f)
                             else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)
@@ -805,6 +826,98 @@ private fun TimelineRow(
                 color = if (item.state == TimelineState.PENDING) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onBackground,
                 lineHeight = 18.sp
             )
+
+            // Render scrollable individual dishes with dynamic favorite buttons!
+            val dishes = remember(item.menuText) {
+                item.menuText.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it != "N/A" && !it.contains("menu not updated", ignoreCase = true) }
+            }
+            if (dishes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(dishes) { dish ->
+                        val favoriteMap by viewModel.favoriteStatusMap.collectAsState()
+                        val isFav = favoriteMap[dish.lowercase().trim()] == true
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isFav) Color(0xFFEF4444).copy(alpha = 0.1f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.04f))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isFav) Color(0xFFEF4444).copy(alpha = 0.3f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { viewModel.toggleFavorite(dish) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Favorite",
+                                tint = if (isFav) Color(0xFFEF4444) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = dish,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Premium ATE and SKIPPED chips
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Ate Button
+                val isAte = status == "ATE"
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isAte) SoftGreenLight else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.03f))
+                        .border(1.dp, if (isAte) SoftGreenLight else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                        .clickable { onStatusToggle("ATE") }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✓ Ate",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isAte) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                }
+
+                // Skipped Button
+                val isSkipped = status == "SKIPPED"
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isSkipped) Color(0xFFEF4444) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.03f))
+                        .border(1.dp, if (isSkipped) Color(0xFFEF4444) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                        .clickable { onStatusToggle("SKIPPED") }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✗ Skipped",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSkipped) Color.White else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                }
+            }
         }
     }
 }

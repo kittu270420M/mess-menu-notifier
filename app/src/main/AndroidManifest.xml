@@ -28,6 +28,18 @@
 
         <receiver android:name=".receiver.NotificationReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".receiver.MealAppWidgetProvider"
+            android:exported="false"
+            android:label="Mess Menu Widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meal_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

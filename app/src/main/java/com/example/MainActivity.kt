@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Home
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,12 +79,14 @@ import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StatisticsScreen
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MenuViewModel
 
 enum class MainScreen {
     HOME,
     CALENDAR,
+    STATISTICS,
     SEARCH,
     SETTINGS
 }
@@ -184,6 +188,42 @@ fun AppMainShell(
             modifier = Modifier
                 .fillMaxSize()
                 .background(mainBgBrush)
+                .drawBehind {
+                    // Draw large, soft, translucent background glowing blobs
+                    // Top-right blob (Soft Green / Emerald)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                SoftGreenLight.copy(alpha = if (isDark) 0.12f else 0.08f),
+                                Color.Transparent
+                            ),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.15f),
+                            radius = size.minDimension * 0.65f
+                        )
+                    )
+                    // Center-left blob (Orange / Amber)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                HighlightOrangeLight.copy(alpha = if (isDark) 0.10f else 0.06f),
+                                Color.Transparent
+                            ),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.15f, size.height * 0.55f),
+                            radius = size.minDimension * 0.7f
+                        )
+                    )
+                    // Bottom-right blob (Indigo / Purple)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                MealDinner.copy(alpha = if (isDark) 0.08f else 0.05f),
+                                Color.Transparent
+                            ),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.9f, size.height * 0.9f),
+                            radius = size.minDimension * 0.5f
+                        )
+                    )
+                }
                 .padding(innerPadding)
         ) {
             // Main Screen content with clean transitions
@@ -206,6 +246,9 @@ fun AppMainShell(
                     MainScreen.CALENDAR -> CalendarScreen(
                         viewModel = viewModel,
                         onUploadClick = { showUploadModal = true }
+                    )
+                    MainScreen.STATISTICS -> StatisticsScreen(
+                        viewModel = viewModel
                     )
                     MainScreen.SEARCH -> SearchScreen(
                         viewModel = viewModel,
@@ -257,6 +300,14 @@ fun AppMainShell(
                         selected = currentScreen == MainScreen.CALENDAR,
                         onClick = { currentScreen = MainScreen.CALENDAR },
                         modifier = Modifier.testTag("nav_calendar_tab")
+                    )
+
+                    NavigationItem(
+                        icon = Icons.Default.Assessment,
+                        label = "Stats",
+                        selected = currentScreen == MainScreen.STATISTICS,
+                        onClick = { currentScreen = MainScreen.STATISTICS },
+                        modifier = Modifier.testTag("nav_stats_tab")
                     )
 
                     Spacer(modifier = Modifier.width(36.dp)) // Clearance for floating upload fab

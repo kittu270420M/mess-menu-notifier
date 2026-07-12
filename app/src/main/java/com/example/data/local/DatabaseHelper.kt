@@ -3,6 +3,8 @@ package com.example.data.local
 import android.content.Context
 import com.example.data.model.MenuItem
 import com.example.data.model.UserEdit
+import com.example.data.model.MealAttendance
+import com.example.data.model.FavoriteDish
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -17,6 +19,8 @@ class DatabaseHelper private constructor(context: Context) {
     private val database = AppDatabase.getDatabase(context)
     private val menuItemDao = database.menuItemDao()
     private val userEditDao = database.userEditDao()
+    private val mealAttendanceDao = database.mealAttendanceDao()
+    private val favoriteDishDao = database.favoriteDishDao()
 
     companion object {
         @Volatile
@@ -150,5 +154,61 @@ class DatabaseHelper private constructor(context: Context) {
      */
     suspend fun deleteAllUserEdits() {
         userEditDao.deleteAllUserEdits()
+    }
+
+    // ==========================================
+    // MEAL_ATTENDANCES TABLE CRUD OPERATIONS
+    // ==========================================
+
+    fun getAllAttendances(): Flow<List<MealAttendance>> {
+        return mealAttendanceDao.getAllAttendances()
+    }
+
+    suspend fun getAttendancesByDate(date: String): List<MealAttendance> {
+        return mealAttendanceDao.getAttendancesByDate(date)
+    }
+
+    suspend fun getAttendance(date: String, mealType: String): MealAttendance? {
+        return mealAttendanceDao.getAttendance(date, mealType)
+    }
+
+    suspend fun insertAttendance(attendance: MealAttendance) {
+        mealAttendanceDao.insertAttendance(attendance)
+    }
+
+    suspend fun deleteAttendance(date: String, mealType: String) {
+        mealAttendanceDao.deleteAttendance(date, mealType)
+    }
+
+    suspend fun deleteAllAttendances() {
+        mealAttendanceDao.deleteAll()
+    }
+
+    // ==========================================
+    // FAVORITE_DISHES TABLE CRUD OPERATIONS
+    // ==========================================
+
+    fun getAllFavorites(): Flow<List<FavoriteDish>> {
+        return favoriteDishDao.getAllFavorites()
+    }
+
+    suspend fun isFavorite(dishName: String): Boolean {
+        return favoriteDishDao.isFavorite(dishName)
+    }
+
+    suspend fun insertFavorite(favorite: FavoriteDish) {
+        favoriteDishDao.insertFavorite(favorite)
+    }
+
+    suspend fun deleteFavorite(favorite: FavoriteDish) {
+        favoriteDishDao.deleteFavorite(favorite)
+    }
+
+    suspend fun deleteFavoriteByName(dishName: String) {
+        favoriteDishDao.deleteFavoriteByName(dishName)
+    }
+
+    suspend fun deleteAllFavorites() {
+        favoriteDishDao.deleteAll()
     }
 }

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.filled.DinnerDining
 import androidx.compose.material.icons.filled.LocalPizza
 import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +38,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -294,6 +298,52 @@ fun SearchScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
+
+                                // Render scrollable individual dishes with dynamic favorite buttons!
+                                val dishes = remember(result.menuText) {
+                                    result.menuText.split(",")
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() && it != "N/A" && !it.contains("menu not updated", ignoreCase = true) }
+                                }
+                                if (dishes.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    androidx.compose.foundation.lazy.LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(dishes) { dish ->
+                                            val favoriteMap by viewModel.favoriteStatusMap.collectAsState()
+                                            val isFav = favoriteMap[dish.lowercase().trim()] == true
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (isFav) Color(0xFFEF4444).copy(alpha = 0.1f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.04f))
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = if (isFav) Color(0xFFEF4444).copy(alpha = 0.3f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable { viewModel.toggleFavorite(dish) }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                                    contentDescription = "Favorite",
+                                                    tint = if (isFav) Color(0xFFEF4444) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = dish,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,6 +79,37 @@ fun SettingsScreen(
     val context = LocalContext.current
     val menuItems by viewModel.allMenuItems.collectAsState()
 
+    var feedbackMsg by remember { mutableStateOf("") }
+
+    // Database backup launchers
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.exportDatabase(
+                    context = context,
+                    uri = uri,
+                    onSuccess = { feedbackMsg = "Database exported successfully!" },
+                    onError = { err -> feedbackMsg = "Export failed: $err" }
+                )
+            }
+        }
+    )
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importDatabase(
+                    context = context,
+                    uri = uri,
+                    onSuccess = { feedbackMsg = "Database restored successfully! Reminders refreshed." },
+                    onError = { err -> feedbackMsg = "Restore failed: $err" }
+                )
+            }
+        }
+    )
+
     // Shared Preferences states
     val sharedPrefs = remember { context.getSharedPreferences("mess_menu_prefs", Context.MODE_PRIVATE) }
     
@@ -97,7 +130,6 @@ fun SettingsScreen(
     var showTimeDialog by remember { mutableStateOf(false) }
     var showOffsetDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
-    var feedbackMsg by remember { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -356,6 +388,46 @@ fun SettingsScreen(
                             feedbackMsg = "Saved Excel template successfully! Saved to: $savedPath"
                         } catch (e: Exception) {
                             feedbackMsg = "Failed to save template: ${e.message}"
+                        }
+                    }
+                )
+
+                ActionRow(
+                    title = "Backup Database",
+                    desc = "Export all menus, favorites & attendance to a local file",
+                    icon = Icons.Default.Download,
+                    colorAccent = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        try {
+                            exportLauncher.launch("mess_menu_backup_${System.currentTimeMillis()}.db")
+                        } catch (e: Exception) {
+                            feedbackMsg = "Could not start backup: ${e.message}"
+                        }
+                    }
+                )
+
+                ActionRow(
+                    title = "Restore Backup",
+                    desc = "Restore menus, favorites & attendance from a backup file",
+                    icon = Icons.Default.Refresh,
+                    colorAccent = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        try {
+                            importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        } catch (e: Exception) {
+                            feedbackMsg = "Could not start restore picker: ${e.message}"
+                        }
+                    }
+                )
+
+                ActionRow(
+                    title = "Factory Reset App",
+                    desc = "Wipe all database tables, preferences, and cancel alarms",
+                    icon = Icons.Default.DeleteSweep,
+                    colorAccent = Color.Red,
+                    onClick = {
+                        viewModel.resetApp(context) {
+                            feedbackMsg = "App factory reset complete!"
                         }
                     }
                 )
