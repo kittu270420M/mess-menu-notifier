@@ -1,0 +1,6 @@
+{
+  "name": "Mess Menu Notifier",
+  "description": "A premium, offline-first application to upload mess menu Excel files, view menus on a timeline, and receive timely notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
